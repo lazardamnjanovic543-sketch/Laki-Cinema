@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Laki-Cinema</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- PeerJS for Serverless P2P Watch Party Sync -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+
+  <!-- Top Navigation & URL Bar -->
+  <header class="top-bar">
+    <div class="brand">
+      <span>🎬</span>
+      <span>Laki.</span>
+    </div>
+
+    <form class="url-bar" id="urlForm">
+      <input
+        type="text"
+        id="urlInput"
+        placeholder="Paste YouTube, Vimeo, or direct .mp4/.webm URL..."
+        autocomplete="off"
+      />
+      <button type="submit" class="btn btn-primary">Load</button>
+    </form>
+
+    <div class="top-actions">
+      <button class="btn btn-party" id="partyToggleBtn" title="Watch with Friends">
+        👥 Watch Party <span id="viewerBadge" class="badge hidden">1</span>
+      </button>
+      <button class="btn" id="openFileBtn" title="Open Local Video">📁 File</button>
+      <button class="btn" id="curtainBtn" title="Toggle Velvet Curtains">🎭</button>
+      <button class="btn" id="lightsBtn" title="Dim / Raise House Lights">💡</button>
+      <button class="btn" id="drawerToggleBtn">⚙️</button>
+    </div>
+  </header>
+
+  <!-- Watch Party & Live Chat Drawer -->
+  <aside class="drawer party-drawer closed" id="partyDrawer">
+    <div class="drawer-header">
+      <h3>👥 Watch Party</h3>
+      <span id="connectionStatus" class="status-dot">Offline</span>
+    </div>
+
+    <!-- Step 1: Create or Join -->
+    <div id="partySetup" class="control-group">
+      <input
+        type="text"
+        id="nicknameInput"
+        class="text-input"
+        placeholder="Your nickname (e.g. Alex)"
+        maxlength="18"
+      />
+      <button class="btn btn-primary full-width" id="createRoomBtn">
+        ✨ Create Party Room
+      </button>
+
+      <div class="divider"><span>OR JOIN A FRIEND</span></div>
+
+      <div class="join-row">
+        <input
+          type="text"
+          id="joinCodeInput"
+          class="text-input"
+          placeholder="Paste Room Code..."
+        />
+        <button class="btn" id="joinRoomBtn">Join</button>
+      </div>
+    </div>
+
+    <!-- Step 2: Active Room Info & Chat -->
+    <div id="partyActive" class="party-active hidden">
+      <div class="room-code-box">
+        <div>
+          <small>ROOM CODE</small>
+          <div id="displayRoomCode" class="code-text">----</div>
+        </div>
+        <button class="btn btn-small" id="copyInviteBtn">📋 Copy Link</button>
+      </div>
+
+      <div class="reaction-bar">
+        <button class="react-btn" data-emoji="🍿">🍿</button>
+        <button class="react-btn" data-emoji="😂">😂</button>
+        <button class="react-btn" data-emoji="😱">😱</button>
+        <button class="react-btn" data-emoji="🔥">🔥</button>
+        <button class="react-btn" data-emoji="👏">👏</button>
+      </div>
+
+      <div class="chat-messages" id="chatMessages">
+        <div class="chat-sys">Share the invite link so friends can join your theater!</div>
+      </div>
+
+      <form class="chat-form" id="chatForm">
+        <input
+          type="text"
+          id="chatInput"
+          placeholder="Whisper to the theater..."
+          autocomplete="off"
+        />
+        <button type="submit" class="btn btn-primary btn-small">Send</button>
+      </form>
+    </div>
+  </aside>
+
+  <!-- Atmosphere Settings Drawer -->
+  <aside class="drawer closed" id="atmosphereDrawer">
+    <div class="control-group">
+      <h3>Auditorium Theme</h3>
+      <div class="pill-group" id="themeGroup">
+        <button class="pill active" data-theme="">Velvet Palace</button>
+        <button class="pill" data-theme="theme-imax">Modern IMAX</button>
+        <button class="pill" data-theme="theme-indie">Indie House</button>
+        <button class="pill" data-theme="theme-drivein">Starlight</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <h3>Seat Perspective</h3>
+      <div class="pill-group" id="seatGroup">
+        <button class="pill" data-scale="1.15" data-seats="1.25">Front Row</button>
+        <button class="pill active" data-scale="1" data-seats="1">Sweet Spot</button>
+        <button class="pill" data-scale="0.86" data-seats="0.8">Balcony</button>
+        <button class="pill" data-scale="1.05" data-seats="0">Hide Seats</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <div class="control-row">
+        <span>Screen Ambient Glow</span>
+        <span id="glowVal">55%</span>
+      </div>
+      <input type="range" id="glowSlider" min="0" max="100" value="55" />
+    </div>
+
+    <div class="control-group">
+      <div class="control-row">
+        <span>21:9 CinemaScope Mask</span>
+        <input type="checkbox" id="scopeToggle" />
+      </div>
+      <div class="control-row">
+        <span>Projector Room Tone</span>
+        <input type="checkbox" id="humToggle" />
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Theater Environment -->
+  <main class="auditorium" id="auditorium">
+    <div class="ambient-glow" id="ambientGlow"></div>
+    <div class="sconce left"></div>
+    <div class="sconce right"></div>
+
+    <!-- Floating Emoji Container -->
+    <div class="floating-reactions" id="floatingReactions"></div>
+
+    <div class="stage-container" id="stageContainer">
+      <div class="screen-bezel">
+        <!-- HTML5 Video Player -->
+        <video id="videoPlayer" class="hidden" playsinline crossorigin="anonymous"></video>
+
+        <!-- Embedded Player (YouTube / Vimeo) -->
+        <iframe
+          id="embedPlayer"
+          class="hidden"
+          allow="autoplay; fullscreen; picture-in-picture"
+          allowfullscreen
+        ></iframe>
+
+        <!-- Welcome / Drop Overlay -->
+        <div class="screen-overlay" id="screenOverlay">
+          <div class="drop-ring">
+            <h1>Drop Your Feature Presentation</h1>
+            <p>
+              Drag and drop a video file, paste a YouTube/Vimeo/MP4 link above,
+              or start a <strong>Watch Party</strong> to invite friends.
+            </p>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="overlayFileBtn">Choose Video File</button>
+              <button class="btn" id="demoBtn">▶ Demo Screening</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Velvet Curtains -->
+        <div class="curtain-track" id="curtainTrack">
+          <div class="curtain left"></div>
+          <div class="curtain right"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Foreground Cinema Seats -->
+    <div class="seats-foreground" id="seatsRow">
+      <div class="seat"></div>
+      <div class="seat"></div>
+      <div class="seat"></div>
+      <div class="seat"></div>
+      <div class="seat"></div>
+      <div class="seat"></div>
+      <div class="seat"></div>
+      <div class="seat"></div>
+      <div class="seat"></div>
+      <div class="seat"></div>
+    </div>
+  </main>
+
+  <!-- Custom Bottom Control Bar (For Local / Direct Video Files) -->
+  <div class="player-controls hidden" id="playerControls">
+    <div class="progress-bar" id="progressBar">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+    <div class="controls-row">
+      <div class="controls-left">
+        <button class="icon-btn" id="playPauseBtn">▶ Play</button>
+        <button class="icon-btn" id="rewindBtn">-10s</button>
+        <button class="icon-btn" id="forwardBtn">+10s</button>
+        <span id="timeDisplay">00:00 / 00:00</span>
+      </div>
+      <div class="controls-right">
+        <button class="icon-btn hidden" id="syncNowBtn" title="Force Sync Guests">🔄 Sync Guests</button>
+        <input type="range" id="volumeSlider" min="0" max="1" step="0.05" value="1" />
+        <button class="icon-btn" id="fullscreenBtn">⛶ Fullscreen</button>
+      </div>
+    </div>
+  </div>
+
+  <input type="file" id="fileInput" accept="video/*" class="hidden" />
+  <canvas id="ambientCanvas" width="32" height="18"></canvas>
+  <div class="toast" id="toast"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
