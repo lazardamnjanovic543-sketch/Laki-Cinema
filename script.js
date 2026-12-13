@@ -39,7 +39,6 @@ let guestConns = [];
 let myNickname = "Guest";
 let currentRoomId = null;
 let isRemoteAction = false;
-let syncResetTimer = null;
 
 // Web Audio Projector Hum
 let audioCtx = null;
@@ -240,56 +239,16 @@ function spawnFloatingEmoji(emoji) {
   setTimeout(() => el.remove(), 2600);
 }
 
-function runRemoteVideoAction(fn) {
-  isRemoteAction = true;
-  clearTimeout(syncResetTimer);
-  try {
-    fn();
-  } finally {
-    syncResetTimer = setTimeout(() => {
-      isRemoteAction = false;
-    }, 450);
-  }
-}
-
 function broadcastPartyMessage(payload, excludeConn = null) {
   if (isHost) {
     guestConns.forEach((conn) => {
-      if (conn && conn.open && conn !== excludeConn) {
+      if (conn.open && conn !== excludeConn) {
         conn.send(payload);
       }
     });
   } else if (hostConn && hostConn.open) {
     hostConn.send(payload);
   }
-}
-
-function applyVideoState({ paused, currentTime, actor, toastText }) {
-  if (activeMode !== "video") return;
-
-  runRemoteVideoAction(() => {
-    if (typeof currentTime === "number" && Number.isFinite(currentTime)) {
-      if (Math.abs(videoPlayer.currentTime - currentTime) > 0.35) {
-        videoPlayer.currentTime = currentTime;
-      }
-    }
-
-    if (paused) {
-      if (!videoPlayer.paused) {
-        videoPlayer.pause();
-      }
-      playPauseBtn.textContent = "▶ Play";
-      if (toastText) showToast(toastText);
-    } else {
-      if (videoPlayer.paused) {
-        videoPlayer.play().catch(() => {
-          showToast("Click anywhere to allow autoplay");
-        });
-      }
-      playPauseBtn.textContent = "⏸ Pause";
-      if (toastText) showToast(toastText);
-    }
-  });
 }
 
 function handlePartyData(data, senderConn) {
@@ -302,12 +261,12 @@ function handlePartyData(data, senderConn) {
       appendSystemMessage(`${data.nickname} entered the theater.`);
       showToast(`${data.nickname} joined the Watch Party!`);
       updateViewerCount();
-      if (isHost && currentSource && !currentSource.isLocalFile && senderConn && senderConn.open) {
+      if (isHost && currentSource && !currentSource.isLocalFile) {
         senderConn.send({
           type: "sync_state",
           source: currentSource,
-          currentTime: activeMode === "video" ? videoPlayer.currentTime : 0,
-          paused: activeMode === "video" ? videoPlayer.paused : false
+          currentTime: videoPlayer.currentTime,
+          paused: videoPlayer.paused
         });
       }
       break;
@@ -315,46 +274,50 @@ function handlePartyData(data, senderConn) {
     case "sync_state":
       loadSource(data.source, true);
       if (data.source.type === "video") {
-        const onReady = () => {
-          applyVideoState({
-            paused: Boolean(data.paused),
-            currentTime: data.currentTime || 0
-          });
-        };
-        if (videoPlayer.readyState >= 1) {
-          onReady();
-        } else {
-          videoPlayer.addEventListener("loadedmetadata", onReady, { once: true });
-        }
+        setTimeout(() => {
+          isRemoteAction = true;
+          videoPlayer.currentTime = data.currentTime || 0;
+          if (data.paused) videoPlayer.pause();
+          else videoPlayer.play().catch(() => {});
+          setTimeout(() => (isRemoteAction = false), 350);
+        }, 400);
       }
       break;
 
     case "load":
-      appendSystemMessage("Changed screening to a new video.");
+      appendSystemMessage(`Changed screening to a new video.`);
       loadSource(data.source, true);
       break;
 
     case "play":
-      applyVideoState({
-        paused: false,
-        currentTime: data.currentTime,
-        toastText: `${data.actor || "Someone"} resumed playback`
-      });
+      if (activeMode === "video") {
+        isRemoteAction = true;
+        if (typeof data.currentTime === "number" && Math.abs(videoPlayer.currentTime - data.currentTime) > 0.5) {
+          videoPlayer.currentTime = data.currentTime;
+        }
+        videoPlayer.play().catch(() => {});
+        showToast(`${data.actor || "Someone"} resumed playback`);
+        setTimeout(() => (isRemoteAction = false), 350);
+      }
       break;
 
     case "pause":
-      applyVideoState({
-        paused: true,
-        currentTime: data.currentTime,
-        toastText: `${data.actor || "Someone"} paused the video`
-      });
+      if (activeMode === "video") {
+        isRemoteAction = true;
+        if (typeof data.currentTime === "number" && Math.abs(videoPlayer.currentTime - data.currentTime) > 0.5) {
+          videoPlayer.currentTime = data.currentTime;
+        }
+        videoPlayer.pause();
+        showToast(`${data.actor || "Someone"} paused the video`);
+        setTimeout(() => (isRemoteAction = false), 350);
+      }
       break;
 
     case "seek":
-      if (activeMode === "video" && typeof data.currentTime === "number") {
-        runRemoteVideoAction(() => {
-          videoPlayer.currentTime = data.currentTime;
-        });
+      if (activeMode === "video") {
+        isRemoteAction = true;
+        videoPlayer.currentTime = data.currentTime;
+        setTimeout(() => (isRemoteAction = false), 350);
       }
       break;
 
@@ -637,10 +600,8 @@ document.querySelectorAll("#themeGroup .pill").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.querySelectorAll("#themeGroup .pill").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
-    document.body.classList.remove("theme-imax", "theme-indie", "theme-drivein");
-    if (btn.dataset.theme) {
-      document.body.classList.add(btn.dataset.theme);
-    }
+    document.body.className = lightsDimmed ? "lights-dimmed" : "";
+    if (btn.dataset.theme) document.body.classList.add(btn.dataset.theme);
   });
 });
 
