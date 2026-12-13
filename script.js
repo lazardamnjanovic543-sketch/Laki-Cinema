@@ -38,7 +38,7 @@ let hostConn = null;
 let guestConns = [];
 let myNickname = "Guest";
 let currentRoomId = null;
-let isRemoteAction = false; // Prevents infinite sync loops
+let isRemoteAction = false;
 
 // Web Audio Projector Hum
 let audioCtx = null;
@@ -130,7 +130,6 @@ function loadSource(source, skipBroadcast = false) {
 
   startShowAtmosphere();
 
-  // Broadcast to Watch Party if we are connected and didn't receive this remotely
   if (!skipBroadcast && !source.isLocalFile) {
     broadcastPartyMessage({
       type: "load",
@@ -141,7 +140,6 @@ function loadSource(source, skipBroadcast = false) {
   }
 }
 
-// Form Submit
 urlForm.addEventListener("submit", (e) => {
   e.preventDefault();
   if (!urlInput.value.trim()) return;
@@ -150,7 +148,6 @@ urlForm.addEventListener("submit", (e) => {
   showToast("Loading feature presentation...");
 });
 
-// File Picker & Drag-and-Drop
 function handleFile(file) {
   if (!file) return;
   const blobUrl = URL.createObjectURL(file);
@@ -162,7 +159,6 @@ document.getElementById("openFileBtn").addEventListener("click", () => fileInput
 document.getElementById("overlayFileBtn").addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", (e) => handleFile(e.target.files[0]));
 
-// Demo Video
 document.getElementById("demoBtn").addEventListener("click", () => {
   loadSource({
     type: "video",
@@ -172,7 +168,6 @@ document.getElementById("demoBtn").addEventListener("click", () => {
   showToast("Screening: Tears of Steel (Demo)");
 });
 
-// Global Drag & Drop
 window.addEventListener("dragover", (e) => {
   e.preventDefault();
   document.body.classList.add("dragging");
@@ -244,7 +239,6 @@ function spawnFloatingEmoji(emoji) {
   setTimeout(() => el.remove(), 2600);
 }
 
-// Broadcast data to all connected peers
 function broadcastPartyMessage(payload, excludeConn = null) {
   if (isHost) {
     guestConns.forEach((conn) => {
@@ -257,9 +251,7 @@ function broadcastPartyMessage(payload, excludeConn = null) {
   }
 }
 
-// Handle incoming Watch Party events
 function handlePartyData(data, senderConn) {
-  // If host receives message from a guest, relay to other guests
   if (isHost) {
     broadcastPartyMessage(data, senderConn);
   }
@@ -269,7 +261,6 @@ function handlePartyData(data, senderConn) {
       appendSystemMessage(`${data.nickname} entered the theater.`);
       showToast(`${data.nickname} joined the Watch Party!`);
       updateViewerCount();
-      // If we are host and already playing a video, sync the new guest immediately
       if (isHost && currentSource && !currentSource.isLocalFile) {
         senderConn.send({
           type: "sync_state",
@@ -288,7 +279,7 @@ function handlePartyData(data, senderConn) {
           videoPlayer.currentTime = data.currentTime || 0;
           if (data.paused) videoPlayer.pause();
           else videoPlayer.play().catch(() => {});
-          setTimeout(() => (isRemoteAction = false), 300);
+          setTimeout(() => (isRemoteAction = false), 350);
         }, 400);
       }
       break;
@@ -301,18 +292,24 @@ function handlePartyData(data, senderConn) {
     case "play":
       if (activeMode === "video") {
         isRemoteAction = true;
-        videoPlayer.currentTime = data.currentTime;
+        if (typeof data.currentTime === "number" && Math.abs(videoPlayer.currentTime - data.currentTime) > 0.5) {
+          videoPlayer.currentTime = data.currentTime;
+        }
         videoPlayer.play().catch(() => {});
-        setTimeout(() => (isRemoteAction = false), 250);
+        showToast(`${data.actor || "Someone"} resumed playback`);
+        setTimeout(() => (isRemoteAction = false), 350);
       }
       break;
 
     case "pause":
       if (activeMode === "video") {
         isRemoteAction = true;
-        videoPlayer.currentTime = data.currentTime;
+        if (typeof data.currentTime === "number" && Math.abs(videoPlayer.currentTime - data.currentTime) > 0.5) {
+          videoPlayer.currentTime = data.currentTime;
+        }
         videoPlayer.pause();
-        setTimeout(() => (isRemoteAction = false), 250);
+        showToast(`${data.actor || "Someone"} paused the video`);
+        setTimeout(() => (isRemoteAction = false), 350);
       }
       break;
 
@@ -320,7 +317,7 @@ function handlePartyData(data, senderConn) {
       if (activeMode === "video") {
         isRemoteAction = true;
         videoPlayer.currentTime = data.currentTime;
-        setTimeout(() => (isRemoteAction = false), 250);
+        setTimeout(() => (isRemoteAction = false), 350);
       }
       break;
 
@@ -334,7 +331,6 @@ function handlePartyData(data, senderConn) {
   }
 }
 
-// Create Room (Host)
 document.getElementById("createRoomBtn").addEventListener("click", () => {
   myNickname = document.getElementById("nicknameInput").value.trim() || "Host";
   const roomId = generateShortId();
@@ -372,7 +368,6 @@ document.getElementById("createRoomBtn").addEventListener("click", () => {
   });
 });
 
-// Join Room (Guest)
 function joinRoom(targetRoomId) {
   if (!targetRoomId) return showToast("Enter a valid Room Code");
   myNickname = document.getElementById("nicknameInput").value.trim() || "Guest";
@@ -418,7 +413,6 @@ document.getElementById("joinRoomBtn").addEventListener("click", () => {
   joinRoom(code);
 });
 
-// Copy Invite Link (Includes ?room=... if hosted over http/https, or copies room code)
 document.getElementById("copyInviteBtn").addEventListener("click", () => {
   let inviteText = currentRoomId;
   if (window.location.protocol.startsWith("http")) {
@@ -431,7 +425,6 @@ document.getElementById("copyInviteBtn").addEventListener("click", () => {
   });
 });
 
-// Auto-fill Room Code if opened via ?room=CODE link
 window.addEventListener("DOMContentLoaded", () => {
   const params = new URLSearchParams(window.location.search);
   const roomFromUrl = params.get("room");
@@ -442,7 +435,6 @@ window.addEventListener("DOMContentLoaded", () => {
   }
 });
 
-// Chat & Emoji Reactions
 document.getElementById("chatForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = document.getElementById("chatInput");
@@ -462,7 +454,6 @@ document.querySelectorAll(".react-btn").forEach((btn) => {
   });
 });
 
-// Manual Force Sync Button (Host)
 syncNowBtn.addEventListener("click", () => {
   if (!isHost || !currentSource) return;
   broadcastPartyMessage({
@@ -502,20 +493,32 @@ videoPlayer.addEventListener("click", () => {
 videoPlayer.addEventListener("play", () => {
   playPauseBtn.textContent = "⏸ Pause";
   if (!isRemoteAction) {
-    broadcastPartyMessage({ type: "play", currentTime: videoPlayer.currentTime });
+    broadcastPartyMessage({
+      type: "play",
+      currentTime: videoPlayer.currentTime,
+      actor: myNickname
+    });
   }
 });
 
 videoPlayer.addEventListener("pause", () => {
   playPauseBtn.textContent = "▶ Play";
   if (!isRemoteAction) {
-    broadcastPartyMessage({ type: "pause", currentTime: videoPlayer.currentTime });
+    broadcastPartyMessage({
+      type: "pause",
+      currentTime: videoPlayer.currentTime,
+      actor: myNickname
+    });
   }
 });
 
 videoPlayer.addEventListener("seeked", () => {
   if (!isRemoteAction) {
-    broadcastPartyMessage({ type: "seek", currentTime: videoPlayer.currentTime });
+    broadcastPartyMessage({
+      type: "seek",
+      currentTime: videoPlayer.currentTime,
+      actor: myNickname
+    });
   }
 });
 
@@ -666,7 +669,6 @@ document.getElementById("humToggle").addEventListener("change", (e) => {
   }
 });
 
-// Keyboard Shortcuts
 window.addEventListener("keydown", (e) => {
   if (["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
   if (e.code === "Space" && activeMode === "video") {
@@ -681,7 +683,6 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// Auto-hide UI on mouse inactivity
 function resetUiTimer() {
   document.body.classList.remove("ui-hidden");
   clearTimeout(uiTimeout);
